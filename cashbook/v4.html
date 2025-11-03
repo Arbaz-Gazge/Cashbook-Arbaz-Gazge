@@ -1,0 +1,646 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cashbooks – Simple Ledger</title>
+  <style>
+    :root{
+      --bg:#0f172a; --panel:#111827; --muted:#9ca3af; --text:#e5e7eb;
+      --accent:#22c55e; --danger:#ef4444; --border:#1f2937; --chip:#0b1222;
+      --ok:#86efac; --bad:#fecaca;
+      --radius:12px;
+      --space:12px;
+      --tap:48px; /* min tap target */
+      --fs-base:16px; /* fluid base starts at 16 */
+    }
+    @media (min-width:768px){ :root{ --fs-base:17px; } }
+    @media (min-width:1024px){ :root{ --fs-base:18px; } }
+
+    * { box-sizing: border-box; }
+    html, body { height:100%; }
+    body {
+      margin:0; font-family: system-ui,-apple-system,Segoe UI,Roboto,Arial;
+      background:var(--bg); color:var(--text); font-size:var(--fs-base); line-height:1.5;
+    }
+
+    header {
+      position:sticky; top:0; z-index:20;
+      padding:12px 14px; border-bottom:1px solid var(--border);
+      display:flex; gap:12px; align-items:center; justify-content:space-between;
+      background:linear-gradient(180deg,#0b1022,transparent);
+      backdrop-filter:saturate(150%) blur(2px);
+    }
+    header h1 { margin:0; font-size: clamp(16px, 2.2vw, 20px); letter-spacing:.2px; }
+    .row-actions { display:flex; gap:8px; flex-wrap:wrap; }
+    button, .btn {
+      background:#12263a; color:var(--text); border:1px solid #1f3754;
+      padding:10px 12px; border-radius:10px; cursor:pointer; font-weight:600; min-height: var(--tap);
+    }
+    button:hover { background:#132c45; }
+    .btn-primary { background:#052e1a; border-color:#1b5e3d; color:#bbf7d0; }
+    .btn-danger { background:#3b0a0a; border-color:#7f1d1d; color:#fecaca; }
+
+    /* Layout */
+    .container {
+      display:grid; gap:16px; padding:12px; grid-template-columns: 1fr;
+    }
+    @media (min-width: 1024px){
+      .container { grid-template-columns: 320px 1fr; }
+    }
+
+    .card { background:var(--panel); border:1px solid var(--border); border-radius:var(--radius); }
+    .left { display:flex; flex-direction:column; gap:16px; }
+    .section-title { padding:12px 14px; border-bottom:1px solid var(--border); font-size:14px; color:var(--muted); }
+
+    /* Left list (Books) */
+    .cashbook-list { padding:8px; max-height: 45vh; overflow:auto; }
+    @media (max-width:1023px){ .cashbook-list { max-height: unset; } }
+    .cashbook-item {
+      display:flex; align-items:center; gap:8px; padding:10px;
+      border-radius:10px; cursor:pointer; border:1px solid transparent; position:relative;
+    }
+    .cashbook-item:hover { background:#0c1428; border-color:#14213a; }
+    .cb-meta { display:flex; flex-direction:column; gap:2px; }
+    .cb-name { font-weight:600; font-size:15px; }
+    .cb-sub { color:var(--muted); font-size:12px; }
+    .pill {
+      margin-left:auto; padding:2px 8px; border-radius:999px; font-size:12px;
+      background:#0c1a10; color:var(--ok); border:1px solid #164e2e;
+    }
+    .pill.neg { background:#2a1010; color:var(--bad); border-color:#7f1d1d; }
+    .book-actions { margin-left:6px; display:flex; gap:6px; }
+    .icon-btn {
+      background:transparent; border:1px solid var(--border); color:#cbd5e1;
+      padding:6px 8px; border-radius:8px; cursor:pointer; min-height: var(--tap);
+    }
+    .icon-btn:hover { background:#0c1428; }
+    .toolbar { display:flex; gap:8px; padding:10px; border-top:1px solid var(--border); flex-wrap:wrap; }
+
+    /* Right side */
+    .right { display:flex; flex-direction:column; gap:16px; }
+    .summary {
+      display:grid; gap:12px; padding:12px; grid-template-columns: 1fr;
+    }
+    @media (min-width:700px){ .summary { grid-template-columns: repeat(3,1fr); } }
+    .stat { background:#0b1222; border:1px solid var(--border); border-radius:12px; padding:12px; }
+    .stat .label { color:var(--muted); font-size:12px; }
+    .stat .value { font-size: clamp(18px, 2.4vw, 22px); margin-top:6px; }
+
+    .filters {
+      display:grid; gap:8px; padding:12px; border-top:1px solid var(--border);
+      grid-template-columns: 1fr 1fr;
+    }
+    @media (min-width:1000px){
+      .filters { grid-template-columns: repeat(6,1fr); }
+    }
+    input, select, textarea {
+      width:100%; padding:12px; border-radius:10px; border:1px solid var(--border);
+      background:#0b1222; color:#fff; min-height: var(--tap);
+    }
+
+    /* Table container with horizontal scroll for narrow screens */
+    .entries { overflow: hidden; }
+    .table-wrap { width:100%; overflow-x:auto; border-radius: 0 0 var(--radius) var(--radius); }
+    table { width:100%; border-collapse: collapse; min-width: 760px; }
+    th, td { border-bottom:1px solid var(--border); padding:10px; text-align:left; font-size:14px; }
+    thead th { position: sticky; top:0; background: #0b1222; z-index:1; }
+    tr:hover td { background:#0c1428; }
+    .chip { display:inline-block; padding:2px 8px; border-radius:999px; background:var(--chip); border:1px solid var(--border); color:#cbd5e1; font-size:12px; }
+    .row-actions { display:flex; gap:6px; flex-wrap:wrap; }
+
+    /* Mobile card rows alternative view for very small screens */
+    @media (max-width:560px){
+      table { display:none; }
+      .cards { display:flex; flex-direction:column; gap:8px; padding:8px; }
+      .card-row { background:#0b1222; border:1px solid var(--border); border-radius:10px; padding:10px; display:grid; gap:6px; }
+      .card-row .topline { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+      .card-row .meta { color:var(--muted); font-size:12px; }
+      .card-row .amt { font-weight:700; color:#e5e7eb; }
+      .card-row .btns { display:flex; gap:6px; flex-wrap:wrap; margin-top:6px; }
+    }
+
+    dialog { width:min(720px, 92vw); border:none; border-radius:16px; padding:0; background:var(--panel); color:var(--text); }
+    dialog::backdrop { background:rgba(0,0,0,.6); }
+    .modal-head { padding:12px 16px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; }
+    .modal-body { padding:12px 16px; display:grid; grid-template-columns:1fr; gap:10px; }
+    @media (min-width:700px){ .modal-body { grid-template-columns: repeat(2, 1fr); } }
+    .modal-foot { padding:12px 16px; border-top:1px solid var(--border); display:flex; justify-content:flex-end; gap:8px; }
+    .hint { color:var(--muted); font-size:12px; }
+
+    /* Bottom action bar on mobile for quick access */
+    .bottom-bar {
+      position: sticky; bottom:0; z-index:15;
+      display:none; gap:8px; padding:8px; background:#0b1022; border-top:1px solid var(--border);
+    }
+    @media (max-width:700px){ .bottom-bar { display:flex; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Cashbooks</h1>
+    <div class="row-actions">
+      <button class="btn" id="exportCsvBtn">Export CSV</button>
+      <button class="btn-primary" id="newEntryBtn">Add Entry</button>
+    </div>
+  </header>
+
+  <div class="container">
+    <div class="left">
+      <div class="card">
+        <div class="section-title">Businesses & Cashbooks</div>
+        <div class="cashbook-list" id="cashbookList"></div>
+        <div class="toolbar">
+          <button id="addCashbookBtn">+ Cashbook</button>
+          <button id="addBusinessBtn">+ Business</button>
+          <button id="deleteCurrentBookBtn" class="btn-danger">Delete Book</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="section-title">Tips</div>
+        <div style="padding:12px; color:var(--muted); font-size:13px;">
+          Mobile-first layout, sticky headers, and tap-friendly controls improve usability on phones and tablets following current responsive best practices [web:46].
+        </div>
+      </div>
+    </div>
+
+    <div class="right">
+      <div class="card">
+        <div class="summary" id="summaryStats">
+          <div class="stat"><div class="label">Cash In</div><div class="value" id="sumIn">₹0</div></div>
+          <div class="stat"><div class="label">Cash Out</div><div class="value" id="sumOut">₹0</div></div>
+          <div class="stat"><div class="label">Balance</div><div class="value" id="sumBal">₹0</div></div>
+        </div>
+        <div class="filters">
+          <input type="date" id="fromDate" />
+          <input type="date" id="toDate" />
+          <select id="category">
+            <option value="">All Categories</option>
+            <option>Sales</option>
+            <option>Purchase</option>
+            <option>Salary</option>
+            <option>Travel</option>
+            <option>Other</option>
+          </select>
+          <select id="mode">
+            <option value="">All Modes</option>
+            <option>Cash</option>
+            <option>UPI</option>
+            <option>Bank</option>
+            <option>Card</option>
+          </select>
+          <input type="search" id="search" placeholder="Search notes, amount" />
+          <button id="clearFiltersBtn">Clear</button>
+        </div>
+      </div>
+
+      <div class="card entries">
+        <div class="table-wrap">
+          <table id="entriesTable">
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Type</th>
+                <th>Amount</th>
+                <th>Category</th>
+                <th>Mode</th>
+                <th>Notes</th>
+                <th>File</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="entryRows"></tbody>
+          </table>
+        </div>
+        <div class="cards" id="entryCards" aria-hidden="true"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="bottom-bar">
+    <button class="btn-primary" id="newEntryBtn2" style="flex:1">Add Entry</button>
+    <button class="btn" id="exportCsvBtn2" style="flex:1">Export</button>
+  </div>
+
+  <!-- Entry Modal -->
+  <dialog id="entryModal">
+    <form method="dialog">
+      <div class="modal-head">
+        <strong>New Entry</strong>
+        <button type="button" id="closeEntryModal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div>
+          <label>Type</label>
+          <select id="mType">
+            <option value="in">Cash In</option>
+            <option value="out">Cash Out</option>
+          </select>
+        </div>
+        <div>
+          <label>Amount</label>
+          <input id="mAmount" type="number" min="0" step="0.01" required />
+        </div>
+        <div>
+          <label>Category</label>
+          <select id="mCategory">
+            <option>Sales</option>
+            <option>Purchase</option>
+            <option>Salary</option>
+            <option>Travel</option>
+            <option>Other</option>
+          </select>
+        </div>
+        <div>
+          <label>Payment Mode</label>
+          <select id="mMode">
+            <option>Cash</option>
+            <option>UPI</option>
+            <option>Bank</option>
+            <option>Card</option>
+          </select>
+        </div>
+        <div>
+          <label>Date & Time</label>
+          <input id="mDate" type="datetime-local" />
+          <div class="hint">Defaults to now</div>
+        </div>
+        <div>
+          <label>Notes</label>
+          <input id="mNotes" placeholder="Optional note" />
+        </div>
+        <div style="grid-column:1/-1">
+          <label>Attachment</label>
+          <input id="mFile" type="file" accept="image/*,application/pdf" />
+          <div class="hint">Stored as Base64 locally. Replace with cloud storage later.</div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn" value="cancel">Cancel</button>
+        <button class="btn-primary" id="saveEntryBtn" value="default">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Quick Add Modal -->
+  <dialog id="textModal">
+    <div class="modal-head">
+      <strong>Quick Add</strong>
+      <button type="button" id="closeTextModal">✕</button>
+    </div>
+    <div class="modal-body" style="grid-template-columns:1fr">
+      <textarea id="quickText" rows="6" placeholder="2025-11-02, out, 850, Travel, Cash, Cab"></textarea>
+      <div class="hint">Format: date(YYYY-MM-DD or empty), type(in|out), amount, category, mode, notes</div>
+    </div>
+    <div class="modal-foot">
+      <button class="btn" id="parseQuickText">Add</button>
+    </div>
+  </dialog>
+
+  <script>
+    // Local storage demo state (replace with Firebase for multi-device sync)
+    const LS_KEY='cashbooks_v1';
+    const uid='demo-user';
+    const nowISO=()=>new Date().toISOString();
+    const state=loadState();
+
+    function loadState(){
+      const raw=localStorage.getItem(LS_KEY);
+      if(raw) try{ return JSON.parse(raw);}catch(e){}
+      const seed={
+        user:uid,
+        businesses:[{id:'b1',name:'Main Business'},{id:'b2',name:'Project Alpha'}],
+        cashbooks:[
+          {id:'c1',businessId:'b1',name:'Head Office',createdAt:nowISO(),lastAt:nowISO()},
+          {id:'c2',businessId:'b1',name:'Field Ops',createdAt:nowISO(),lastAt:nowISO()},
+          {id:'c3',businessId:'b2',name:'Alpha Wallet',createdAt:nowISO(),lastAt:nowISO()},
+        ],
+        entries:[
+          {id:'e1',cashbookId:'c1',type:'in',amount:5000,category:'Sales',mode:'UPI',notes:'UPI sale #1001',date:new Date(Date.now()-86400000).toISOString()},
+          {id:'e2',cashbookId:'c1',type:'out',amount:1200,category:'Purchase',mode:'Cash',notes:'Packing material',date:new Date().toISOString()},
+          {id:'e3',cashbookId:'c2',type:'out',amount:800,category:'Travel',mode:'Cash',notes:'Cab to client',date:new Date().toISOString()},
+        ],
+        currentCashbookId:'c1'
+      };
+      localStorage.setItem(LS_KEY,JSON.stringify(seed));
+      return seed;
+    }
+    function saveState(){ localStorage.setItem(LS_KEY,JSON.stringify(state)); }
+
+    // Elements
+    const cashbookList=document.getElementById('cashbookList');
+    const entryRows=document.getElementById('entryRows');
+    const entryCards=document.getElementById('entryCards');
+    const sumIn=document.getElementById('sumIn');
+    const sumOut=document.getElementById('sumOut');
+    const sumBal=document.getElementById('sumBal');
+    const fromDate=document.getElementById('fromDate');
+    const toDate=document.getElementById('toDate');
+    const category=document.getElementById('category');
+    const mode=document.getElementById('mode');
+    const search=document.getElementById('search');
+    const newEntryBtn=document.getElementById('newEntryBtn');
+    const newEntryBtn2=document.getElementById('newEntryBtn2');
+    const exportCsvBtn=document.getElementById('exportCsvBtn');
+    const exportCsvBtn2=document.getElementById('exportCsvBtn2');
+    const addBusinessBtn=document.getElementById('addBusinessBtn');
+    const addCashbookBtn=document.getElementById('addCashbookBtn');
+    const clearFiltersBtn=document.getElementById('clearFiltersBtn');
+    const deleteCurrentBookBtn=document.getElementById('deleteCurrentBookBtn');
+
+    // Modals
+    const entryModal=document.getElementById('entryModal');
+    const closeEntryModal=document.getElementById('closeEntryModal');
+    const mType=document.getElementById('mType');
+    const mAmount=document.getElementById('mAmount');
+    const mCategory=document.getElementById('mCategory');
+    const mMode=document.getElementById('mMode');
+    const mDate=document.getElementById('mDate');
+    const mNotes=document.getElementById('mNotes');
+    const mFile=document.getElementById('mFile');
+    const saveEntryBtn=document.getElementById('saveEntryBtn');
+
+    const textModal=document.getElementById('textModal');
+    const closeTextModal=document.getElementById('closeTextModal');
+    const quickText=document.getElementById('quickText');
+    const parseQuickText=document.getElementById('parseQuickText');
+
+    // Helpers
+    const formatINR = n => '₹'+(Number(n||0)).toLocaleString('en-IN');
+    function cashbookTotals(cbId){
+      const list=state.entries.filter(e=>e.cashbookId===cbId);
+      const income=list.filter(e=>e.type==='in').reduce((a,b)=>a+Number(b.amount),0);
+      const outgo=list.filter(e=>e.type==='out').reduce((a,b)=>a+Number(b.amount),0);
+      return {income,outgo,balance:income-outgo,lastAt:list.map(e=>e.date).sort().at(-1)};
+    }
+
+    function renderCashbooks(){
+      cashbookList.innerHTML='';
+      state.businesses.forEach(b=>{
+        const h=document.createElement('div');
+        h.textContent=b.name; h.style.color='#cbd5e1'; h.style.fontSize='12px'; h.style.margin='6px 8px';
+        cashbookList.appendChild(h);
+        state.cashbooks.filter(c=>c.businessId===b.id).forEach(cb=>{
+          const totals=cashbookTotals(cb.id);
+          const item=document.createElement('div');
+          item.className='cashbook-item';
+          if(state.currentCashbookId===cb.id) item.style.borderColor='#1b5e3d';
+          const meta=document.createElement('div');
+          meta.className='cb-meta';
+          const name=document.createElement('div');
+          name.className='cb-name'; name.textContent=cb.name;
+          const sub=document.createElement('div');
+          sub.className='cb-sub'; sub.textContent=`Last: ${new Date(totals.lastAt||cb.createdAt).toLocaleString()}`;
+          meta.appendChild(name); meta.appendChild(sub);
+
+          const pill=document.createElement('div');
+          pill.className='pill'+(totals.balance<0?' neg':'');
+          pill.textContent=formatINR(totals.balance);
+
+          const actions=document.createElement('div'); actions.className='book-actions';
+          const menuBtn=document.createElement('button');
+          menuBtn.className='icon-btn'; menuBtn.title='Book actions'; menuBtn.textContent='⋮';
+          menuBtn.onclick=(ev)=>{ ev.stopPropagation(); openBookMenu(cb); };
+
+          item.appendChild(meta); item.appendChild(pill); actions.appendChild(menuBtn); item.appendChild(actions);
+          item.onclick=()=>{ state.currentCashbookId=cb.id; saveState(); renderAll(); };
+          cashbookList.appendChild(item);
+        });
+      });
+    }
+
+    function getActiveEntries(){
+      const cbId=state.currentCashbookId;
+      const f=state.entries.filter(e=>e.cashbookId===cbId);
+      const fd=fromDate.value? new Date(fromDate.value):null;
+      const td=toDate.value? new Date(toDate.value+'T23:59:59'):null;
+      return f.filter(e=>{
+        const d=new Date(e.date);
+        if(fd && d<fd) return false;
+        if(td && d>td) return false;
+        if(category.value && e.category!==category.value) return false;
+        if(mode.value && e.mode!==mode.value) return false;
+        const q=search.value.trim().toLowerCase();
+        if(q){
+          const hay=[e.notes, e.amount, e.category, e.mode].join(' ').toLowerCase();
+          if(!hay.includes(q)) return false;
+        }
+        return true;
+      }).sort((a,b)=> new Date(b.date)-new Date(a.date));
+    }
+
+    function renderEntries(){
+      const rows=getActiveEntries();
+      // Table view (>=561px)
+      entryRows.innerHTML='';
+      rows.forEach(e=>{
+        const tr=document.createElement('tr');
+        tr.innerHTML=`
+          <td>${new Date(e.date).toLocaleString()}</td>
+          <td><span class="chip" style="color:${e.type==='in'?'#86efac':'#fecaca'}">${e.type==='in'?'IN':'OUT'}</span></td>
+          <td>${formatINR(e.amount)}</td>
+          <td>${e.category||''}</td>
+          <td>${e.mode||''}</td>
+          <td>${e.notes||''}</td>
+          <td>${e.fileName?'<span class="chip">'+e.fileName+'</span>':''}</td>
+          <td>
+            <div class="row-actions">
+              <button class="btn" data-id="${e.id}" data-act="view">View</button>
+              <button class="btn" data-id="${e.id}" data-act="edit">Edit</button>
+              <button class="btn-danger" data-id="${e.id}" data-act="del">Delete</button>
+            </div>
+          </td>
+        `;
+        entryRows.appendChild(tr);
+      });
+
+      // Card rows view (<=560px)
+      entryCards.innerHTML='';
+      rows.forEach(e=>{
+        const wrap=document.createElement('div'); wrap.className='card-row';
+        wrap.innerHTML=`
+          <div class="topline">
+            <div>
+              <div class="meta">${new Date(e.date).toLocaleString()}</div>
+              <div class="meta">${e.category||''} • ${e.mode||''}</div>
+            </div>
+            <div class="amt">${formatINR(e.amount)} <span class="chip" style="margin-left:6px;color:${e.type==='in'?'#86efac':'#fecaca'}">${e.type==='in'?'IN':'OUT'}</span></div>
+          </div>
+          <div>${e.notes? e.notes:''}</div>
+          <div class="meta">${e.fileName? 'File: '+e.fileName:''}</div>
+          <div class="btns">
+            <button class="btn" data-id="${e.id}" data-act="view">View</button>
+            <button class="btn" data-id="${e.id}" data-act="edit">Edit</button>
+            <button class="btn-danger" data-id="${e.id}" data-act="del">Delete</button>
+          </div>
+        `;
+        entryCards.appendChild(wrap);
+      });
+
+      const income=rows.filter(x=>x.type==='in').reduce((a,b)=>a+Number(b.amount),0);
+      const outgo=rows.filter(x=>x.type==='out').reduce((a,b)=>a+Number(b.amount),0);
+      sumIn.textContent=formatINR(income);
+      sumOut.textContent=formatINR(outgo);
+      sumBal.textContent=formatINR(income-outgo);
+    }
+
+    function renderAll(){ renderCashbooks(); renderEntries(); }
+    renderAll();
+
+    // Interactions
+    document.getElementById('entriesTable').addEventListener('click', tableClick);
+    entryCards.addEventListener('click', tableClick);
+    function tableClick(e){
+      const btn=e.target.closest('button'); if(!btn) return;
+      const id=btn.dataset.id; const act=btn.dataset.act;
+      const entry=state.entries.find(x=>x.id===id); if(!entry) return;
+      if(act==='del'){
+        if(confirm('Delete this entry?')){
+          state.entries=state.entries.filter(x=>x.id!==id); saveState(); renderAll();
+        }
+      }
+      if(act==='view'){
+        if(entry.fileData){
+          const link=document.createElement('a'); link.href=entry.fileData; link.download=entry.fileName||'attachment'; link.click();
+        }else{ alert('No attachment on this entry.'); }
+      }
+      if(act==='edit'){ openEntryModal(entry); }
+    }
+
+    [fromDate,toDate,category,mode,search].forEach(el=> el.addEventListener('input', renderEntries));
+    clearFiltersBtn.onclick=()=>{ fromDate.value=''; toDate.value=''; category.value=''; mode.value=''; search.value=''; renderEntries(); };
+
+    addBusinessBtn.onclick=()=>{
+      const name=prompt('Business name'); if(!name) return;
+      state.businesses.push({id:crypto.randomUUID(), name}); saveState(); renderAll();
+    };
+    addCashbookBtn.onclick=()=>{
+      const b=prompt('Assign to business name (exact)')||state.businesses[0]?.name;
+      const biz=state.businesses.find(x=>x.name===b)||state.businesses[0];
+      const name=prompt('Cashbook name'); if(!name || !biz) return;
+      const id=crypto.randomUUID();
+      state.cashbooks.push({id,businessId:biz.id,name,createdAt:nowISO(),lastAt:nowISO()});
+      state.currentCashbookId=id; saveState(); renderAll();
+    };
+    if(deleteCurrentBookBtn){
+      deleteCurrentBookBtn.onclick=()=>{
+        const cb=state.cashbooks.find(c=>c.id===state.currentCashbookId);
+        if(cb) openBookMenu(cb);
+      };
+    }
+
+    function openBookMenu(cb){
+      const choice=prompt(`Actions for "${cb.name}":\n1 = Rename\n2 = Delete Book\n3 = Delete ALL entries in this book`,'1');
+      if(!choice) return;
+      if(choice==='1') return renameBook(cb);
+      if(choice==='2') return deleteBook(cb);
+      if(choice==='3') return deleteAllEntriesInBook(cb);
+    }
+    function renameBook(cb){
+      const newName=prompt('New book name', cb.name);
+      if(!newName || newName.trim()===cb.name) return;
+      cb.name=newName.trim(); saveState(); renderAll();
+    }
+    function deleteBook(cb){
+      const hasTx=state.entries.some(e=>e.cashbookId===cb.id);
+      if(hasTx){ alert('Cannot delete: this book has transactions. Clear all entries first, then delete the book.'); return; }
+      const confirmName=prompt(`Type the book name to confirm delete:\n${cb.name}`);
+      if(confirmName!==cb.name){ alert('Name did not match. Book not deleted.'); return; }
+      state.cashbooks=state.cashbooks.filter(c=>c.id!==cb.id);
+      if(state.currentCashbookId===cb.id){
+        const sameBiz=state.cashbooks.find(c=>c.businessId===cb.businessId)||state.cashbooks[0];
+        state.currentCashbookId=sameBiz? sameBiz.id : '';
+      }
+      saveState(); renderAll();
+    }
+    function deleteAllEntriesInBook(cb){
+      const count=state.entries.filter(e=>e.cashbookId===cb.id).length;
+      if(count===0){ alert('No entries to delete in this book.'); return; }
+      const phrase=`DELETE ${count} ENTRIES`;
+      const typed=prompt(`Danger zone:\nType exactly: ${phrase}\nThis will permanently delete all entries in "${cb.name}".`);
+      if(typed!==phrase){ alert('Confirmation text did not match. Nothing deleted.'); return; }
+      state.entries=state.entries.filter(e=>e.cashbookId!==cb.id);
+      const book=state.cashbooks.find(c=>c.id===cb.id); if(book) book.lastAt=nowISO();
+      saveState(); renderAll();
+    }
+
+    // Entry modal
+    function openEntryModal(entry){
+      mType.value=entry?.type||'in';
+      mAmount.value=entry?.amount||'';
+      mCategory.value=entry?.category||'Sales';
+      mMode.value=entry?.mode||'Cash';
+      mDate.value=entry?.date? toLocalInput(entry.date) : toLocalInput(new Date().toISOString());
+      mNotes.value=entry?.notes||'';
+      mFile.value='';
+      entryModal.dataset.editId=entry?.id||'';
+      entryModal.showModal();
+    }
+    function toLocalInput(iso){
+      const d=new Date(iso); const pad=n=>String(n).padStart(2,'0');
+      return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+    saveEntryBtn.addEventListener('click', async (e)=>{
+      e.preventDefault();
+      const editId=entryModal.dataset.editId;
+      const file=mFile.files?.[0]; let fileData=null, fileName=null;
+      if(file){ fileName=file.name; fileData=await fileToDataURL(file); }
+      const obj={
+        type:mType.value, amount:Number(mAmount.value||0),
+        category:mCategory.value, mode:mMode.value,
+        date:new Date(mDate.value || Date.now()).toISOString(),
+        notes:mNotes.value
+      };
+      if(editId){
+        const idx=state.entries.findIndex(x=>x.id===editId);
+        if(idx>-1){ state.entries[idx]={...state.entries[idx], ...obj, ...(file?{fileName,fileData}:{})}; }
+      }else{
+        const id=crypto.randomUUID();
+        state.entries.push({id, cashbookId:state.currentCashbookId, ...obj, fileName, fileData});
+      }
+      const cb=state.cashbooks.find(c=>c.id===state.currentCashbookId); if(cb) cb.lastAt=obj.date;
+      saveState(); entryModal.close(); renderAll();
+    });
+    closeEntryModal.onclick=()=> entryModal.close();
+    function fileToDataURL(file){ return new Promise(res=>{ const r=new FileReader(); r.onload=()=>res(r.result); r.readAsDataURL(file); }); }
+
+    // Quick-add (Ctrl/Cmd+Q)
+    document.addEventListener('keydown',(e)=>{
+      if(e.key==='q' && (e.ctrlKey||e.metaKey)){ e.preventDefault(); textModal.showModal(); }
+    });
+    closeTextModal.onclick=()=> textModal.close();
+    parseQuickText.onclick=()=>{
+      const lines=quickText.value.split('\n').map(s=>s.trim()).filter(Boolean);
+      lines.forEach(line=>{
+        const p=line.split(',').map(x=>x.trim()); let i=0;
+        let dt=p[i] && /^\d{4}-\d{2}-\d{2}/.test(p[i])? p[i++]: '';
+        const type=(p[i++]||'in').toLowerCase();
+        const amount=Number(p[i++]||0);
+        const cat=p[i++]||'Other';
+        const mod=p[i++]||'Cash';
+        const notes=p.slice(i).join(', ');
+        state.entries.push({ id:crypto.randomUUID(), cashbookId:state.currentCashbookId, type, amount, category:cat, mode:mod, notes, date: dt? new Date(dt).toISOString(): new Date().toISOString() });
+      });
+      saveState(); textModal.close(); renderAll();
+    };
+
+    // Bottom bar duplicates key actions for thumb reach on mobile
+    newEntryBtn.onclick=()=> openEntryModal();
+    newEntryBtn2.onclick=()=> openEntryModal();
+    exportCsvBtn.onclick=exportCSV;
+    exportCsvBtn2.onclick=exportCSV;
+
+    function exportCSV(){
+      const rows=getActiveEntries();
+      const header=['Date','Type','Amount','Category','Mode','Notes','FileName'];
+      const body=rows.map(e=>[
+        new Date(e.date).toISOString(), e.type, e.amount, e.category, e.mode,
+        (e.notes||'').replaceAll('"','""'), e.fileName||''
+      ]);
+      const csv=[header,...body].map(r=> r.map(x=> `"${x}"`).join(',')).join('\n');
+      const blob=new Blob([csv],{type:'text/csv;charset=utf-8'});
+      const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='cashbook_export.csv'; a.click(); URL.revokeObjectURL(a.href);
+    }
+  </script>
+</body>
+</html>
